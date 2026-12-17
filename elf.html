@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>🧝 The Elf's Secret Knock</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&display=swap');
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{height:100%;}
+body{
+  font-family:'Nunito',sans-serif;color:#f3f7ff;
+  background:#0a1428;
+  background-image:
+    radial-gradient(900px 500px at 50% -10%, rgba(56,120,220,.26), transparent 62%),
+    radial-gradient(700px 460px at 50% 110%, rgba(16,120,80,.20), transparent 62%);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:clamp(12px,2.4vmin,26px);padding:clamp(16px,3vmin,40px);
+  overflow:hidden;position:relative;
+}
+
+h1{font-size:clamp(1.3rem,5vw,2rem);font-weight:900;text-align:center;
+   color:#ffe9a8;text-shadow:0 2px 14px rgba(255,200,80,.35);}
+.sub{font-size:clamp(.8rem,2.6vw,1rem);color:#9db4d8;text-align:center;max-width:460px;line-height:1.6;}
+
+/* the pattern you must knock */
+.pattern{display:flex;gap:clamp(10px,2.6vw,20px);align-items:center;justify-content:center;flex-wrap:wrap;}
+.grp{display:flex;gap:6px;}
+.pip{
+  width:clamp(16px,4.4vw,26px);aspect-ratio:1;border-radius:50%;
+  border:2px solid rgba(255,233,168,.45);background:rgba(255,255,255,.06);
+  transition:background .12s,box-shadow .18s,transform .12s;
+}
+.pip.lit{background:#ffd34d;border-color:#fff3c4;box-shadow:0 0 16px rgba(255,211,77,.85);transform:scale(1.12);}
+.gap{color:#5d7399;font-size:.9rem;font-weight:900;letter-spacing:2px;}
+
+/* mic meter */
+.meter{
+  width:min(92vw,360px);height:10px;border-radius:10px;overflow:hidden;
+  background:rgba(255,255,255,.1);position:relative;
+}
+.meter .lvl{height:100%;width:0;background:linear-gradient(90deg,#3bd17a,#ffd34d);transition:width .05s;}
+.meter .th{position:absolute;top:-3px;width:2px;height:16px;background:#ff7b7b;left:40%;}
+
+.knockpad{
+  width:min(92vw,330px);padding:clamp(16px,4vw,26px);border-radius:22px;
+  border:2px dashed rgba(255,233,168,.38);background:rgba(255,255,255,.05);
+  text-align:center;cursor:pointer;user-select:none;
+  transition:background .1s,transform .07s;
+}
+.knockpad:active{background:rgba(255,211,77,.18);transform:scale(.98);}
+.knockpad .big{font-size:2.2rem;line-height:1;}
+.knockpad .t{font-size:.84rem;color:#9db4d8;margin-top:6px;font-weight:700;}
+
+.btn{
+  font-family:inherit;font-weight:900;border:none;border-radius:40px;cursor:pointer;
+  padding:13px 30px;font-size:1rem;color:#13240f;
+  background:#ffd34d;box-shadow:0 5px 0 #a9811e;transition:transform .08s,box-shadow .08s;
+}
+.btn:active{transform:translateY(4px);box-shadow:0 1px 0 #a9811e;}
+.btn.ghost{background:rgba(255,255,255,.1);color:#cfe0ff;box-shadow:0 5px 0 rgba(0,0,0,.3);}
+.btn.ghost:active{box-shadow:0 1px 0 rgba(0,0,0,.3);}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;}
+
+.status{font-size:.86rem;color:#8fb0e0;min-height:22px;text-align:center;font-weight:700;}
+.status.warn{color:#ffb4a2;}
+
+/* reveal */
+.reveal{
+  display:none;position:fixed;inset:0;z-index:40;
+  background:rgba(4,10,24,.92);backdrop-filter:blur(5px);
+  align-items:center;justify-content:center;padding:18px;
+}
+.reveal.on{display:flex;}
+.letter{
+  background:linear-gradient(170deg,#fffaf0,#ffeccc);
+  color:#43301a;border-radius:20px;max-width:430px;width:100%;
+  padding:clamp(22px,5vw,34px);text-align:center;
+  box-shadow:0 20px 60px rgba(0,0,0,.6);
+  animation:unroll .7s cubic-bezier(.2,1.1,.4,1);
+  max-height:88vh;overflow-y:auto;
+}
+@keyframes unroll{
+  0%{transform:scale(.3) rotate(-6deg);opacity:0;}
+  60%{transform:scale(1.04) rotate(1deg);}
+  100%{transform:scale(1) rotate(0);opacity:1;}
+}
+.letter .elf{font-size:3.6rem;line-height:1;animation:wiggle 2.2s ease-in-out infinite;}
+@keyframes wiggle{0%,100%{transform:rotate(-6deg);}50%{transform:rotate(6deg);}}
+.letter h2{font-size:1.4rem;font-weight:900;color:#1d6b3a;margin:8px 0 12px;}
+.letter .msg{font-size:1.02rem;line-height:1.75;white-space:pre-wrap;margin-bottom:18px;}
+.letter .sig{font-size:.9rem;color:#8a6c43;font-style:italic;margin-bottom:16px;}
+
+/* settings */
+.gear{
+  position:fixed;top:12px;right:12px;z-index:30;
+  background:rgba(255,255,255,.1);border:none;border-radius:50%;
+  width:40px;height:40px;font-size:1.1rem;cursor:pointer;color:#cfe0ff;
+}
+.sheet{
+  display:none;position:fixed;inset:0;z-index:50;background:rgba(4,10,24,.9);
+  align-items:center;justify-content:center;padding:18px;
+}
+.sheet.on{display:flex;}
+.panel{
+  background:#13243f;border:2px solid rgba(255,233,168,.3);
+  border-radius:20px;padding:22px;max-width:420px;width:100%;
+  max-height:88vh;overflow-y:auto;
+}
+.panel h3{font-size:1.1rem;color:#ffe9a8;margin-bottom:4px;}
+.panel p{font-size:.8rem;color:#9db4d8;margin-bottom:12px;line-height:1.5;}
+.panel label{display:block;font-size:.76rem;color:#9db4d8;font-weight:900;
+             text-transform:uppercase;letter-spacing:1px;margin:12px 0 5px;}
+textarea,input[type=range]{width:100%;font-family:inherit;}
+textarea{
+  min-height:130px;padding:11px;border-radius:12px;resize:vertical;
+  background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.14);
+  color:#f3f7ff;font-size:.92rem;line-height:1.6;outline:none;
+}
+textarea:focus{border-color:#ffd34d;}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+.preset{
+  font-family:inherit;font-weight:800;font-size:.76rem;cursor:pointer;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);
+  color:#cfe0ff;border-radius:20px;padding:5px 11px;
+}
+
+.snow{position:fixed;top:-12px;z-index:45;pointer-events:none;color:#fff;
+      animation:fall linear forwards;}
+@keyframes fall{to{transform:translateY(104vh) rotate(260deg);opacity:0;}}
+</style>
+</head>
+<body>
+
+<button class="gear" id="gear" title="Grown-up settings">⚙️</button>
+
+<h1>🧝 The Elf's Secret Knock</h1>
+<div class="sub" id="sub">
+  Knock the secret pattern and the elf will leave you a message.
+</div>
+
+<div class="pattern" id="pattern"></div>
+
+<div class="meter" id="meterWrap" style="display:none">
+  <div class="lvl" id="lvl"></div>
+  <div class="th" id="th"></div>
+</div>
+
+<div class="row">
+  <button class="btn" id="listen">🎙️ Start listening</button>
+</div>
+
+<div class="knockpad" id="pad">
+  <div class="big">👊</div>
+  <div class="t">…or tap here in the same rhythm</div>
+</div>
+
+<div class="status" id="status"></div>
+
+<div class="reveal" id="reveal">
+  <div class="letter">
+    <div class="elf">🧝</div>
+    <h2>You found the secret knock!</h2>
+    <div class="msg" id="msgOut"></div>
+    <div class="sig">— written in elf ink, which only glows at night</div>
+    <button class="btn" onclick="closeReveal()">Close</button>
+  </div>
+</div>
+
+<div class="sheet" id="sheet">
+  <div class="panel">
+    <h3>⚙️ Grown-up settings</h3>
+    <p>Write tonight's message. It's saved on this device, so you can change it each evening.</p>
+
+    <label>Elf's message</label>
+    <textarea id="msgIn"></textarea>
+    <div class="presets" id="presets"></div>
+
+    <label>Microphone sensitivity</label>
+    <input type="range" id="sens" min="1" max="10" step="1" value="5">
+    <p style="margin-top:6px">Higher = picks up softer knocks, but may also trigger on voices.
+       Watch the bar while you knock: the red line is the trigger point.</p>
+
+    <div class="row" style="margin-top:14px">
+      <button class="btn" onclick="saveSettings()">Save</button>
+      <button class="btn ghost" onclick="closeSheet()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+// ── The pattern: knock · knock · knock-knock-knock ──────────
+const PATTERN = [1, 1, 3];
+const TOTAL   = PATTERN.reduce((a, b) => a + b, 0);
+
+// Timing. A gap longer than GROUP_GAP ends a group, so the three fast knocks
+// stay together while the two deliberate pauses split the groups apart.
+const REFRACTORY = 140;    // ms — one physical knock can ring twice
+const GROUP_GAP  = 500;    // ms — longer than this starts a new group
+const RESET_GAP  = 3500;   // ms — give up and start over
+
+let knocks = [];           // timestamps of the current attempt
+
+function groupsOf(ts){
+  if (!ts.length) return [];
+  const g = []; let n = 1;
+  for (let i = 1; i < ts.length; i++){
+    if (ts[i] - ts[i - 1] > GROUP_GAP){ g.push(n); n = 1; } else n++;
+  }
+  g.push(n);
+  return g;
+}
+
+// Could this still become the pattern if the right knocks follow?
+function viable(g){
+  if (g.length > PATTERN.length) return false;
+  for (let i = 0; i < g.length; i++){
+    const last = i === g.length - 1;
+    if (last ? g[i] > PATTERN[i] : g[i] !== PATTERN[i]) return false;
+  }
+  return true;
+}
+const complete = g => g.length === PATTERN.length && g.every((n, i) => n === PATTERN[i]);
+
+function onKnock(t){
+  if (unlocked) return;
+  t = t === undefined ? performance.now() : t;
+  if (knocks.length && t - knocks[knocks.length - 1] > RESET_GAP) knocks = [];
+  knocks.push(t);
+
+  let g = groupsOf(knocks);
+  if (!viable(g)){
+    // Wrong rhythm — treat this knock as the start of a fresh attempt.
+    knocks = [t];
+    g = [1];
+    flash('Not quite — try again from the start');
+  }
+  paintPips(g);
+  blip(knocks.length);
+  if (complete(g)) unlock();
+}
+
+function resetPattern(){ knocks = []; paintPips([]); }
+
+// ── Pips ────────────────────────────────────────────────────
+(function buildPips(){
+  const box = $('pattern');
+  PATTERN.forEach((n, gi) => {
+    if (gi){ const s = document.createElement('span'); s.className = 'gap'; s.textContent = '···'; box.appendChild(s); }
+    const g = document.createElement('div'); g.className = 'grp';
+    for (let i = 0; i < n; i++){ const p = document.createElement('div'); p.className = 'pip'; g.appendChild(p); }
+    box.appendChild(g);
+  });
+})();
+
+function paintPips(g){
+  const done = g.reduce((a, b) => a + b, 0);
+  document.querySelectorAll('.pip').forEach((p, i) => p.classList.toggle('lit', i < done));
+}
+
+let flashTimer = null;
+function flash(msg){
+  $('status').textContent = msg;
+  $('status').className = 'status warn';
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => {
+    $('status').textContent = listening ? 'Listening…' : '';
+    $('status').className = 'status';
+  }, 1600);
+}
+
+// ── Sound ───────────────────────────────────────────────────
+let ac = null;
+function audio(){
+  if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+  if (ac.state === 'suspended') ac.resume();
+  return ac;
+}
+function tone(f, d, v, ty){
+  try{
+    const c = audio();
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = ty || 'sine'; o.frequency.value = f;
+    const t = c.currentTime;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(v, t + .01);
+    g.gain.exponentialRampToValueAtTime(.0001, t + d);
+    o.connect(g); g.connect(c.destination);
+    o.start(t); o.stop(t + d + .02);
+  }catch(e){}
+}
+const blip = n => tone(620 + n * 70, .1, .07, 'triangle');
+const jingle = () => [784, 988, 1175, 1568].forEach((f, i) =>
+  setTimeout(() => tone(f, .35, .12, 'triangle'), i * 110));
+
+// ── Microphone ──────────────────────────────────────────────
+let listening = false, unlocked = false;
+let analyser = null, buf = null, floor = 0.004, micStream = null;
+
+async function startListening(){
+  if (listening) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    $('status').textContent = 'This browser has no microphone access — use the tap pad below.';
+    $('status').className = 'status warn';
+    return;
+  }
+  $('status').textContent = 'Asking for the microphone…';
+  try{
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    });
+  }catch(err){
+    const why = (err && err.name === 'NotAllowedError')
+      ? 'Microphone blocked. Allow it in the address bar, or just use the tap pad below.'
+      : 'No microphone available — use the tap pad below.';
+    $('status').textContent = why;
+    $('status').className = 'status warn';
+    return;
+  }
+  const c = audio();
+  const src = c.createMediaStreamSource(micStream);
+  analyser = c.createAnalyser();
+  analyser.fftSize = 1024;
+  buf = new Float32Array(analyser.fftSize);
+  src.connect(analyser);
+
+  listening = true;
+  $('listen').textContent = '🎙️ Listening…';
+  $('listen').disabled = true;
+  $('meterWrap').style.display = 'block';
+  $('status').textContent = 'Listening…';
+  $('status').className = 'status';
+  loop();
+}
+
+function level(){
+  analyser.getFloatTimeDomainData(buf);
+  let s = 0;
+  for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
+  return Math.sqrt(s / buf.length);
+}
+
+let lastTrigger = 0;
+function threshold(){
+  const sens = +($('sens').value || 5);
+  // 10 = most sensitive. Floor-relative so a noisy room raises the bar itself.
+  const k = 7.5 - sens * 0.55;
+  return Math.max(0.012 + (10 - sens) * 0.004, floor * k);
+}
+
+function loop(){
+  if (!listening) return;
+  const r = level();
+  const th = threshold();
+  // Only let quiet moments move the noise floor, or a knock would raise it.
+  if (r < th) floor = floor * 0.993 + r * 0.007;
+
+  const now = performance.now();
+  if (r > th && now - lastTrigger > REFRACTORY){
+    lastTrigger = now;
+    onKnock(now);
+  }
+  const span = 0.14;
+  $('lvl').style.width = Math.min(100, r / span * 100) + '%';
+  $('th').style.left = Math.min(99, th / span * 100) + '%';
+  requestAnimationFrame(loop);
+}
+
+// ── Reveal ──────────────────────────────────────────────────
+function unlock(){
+  unlocked = true;
+  jingle();
+  snow(90);
+  $('msgOut').textContent = getMessage();
+  $('reveal').classList.add('on');
+  $('status').textContent = '';
+}
+function closeReveal(){
+  $('reveal').classList.remove('on');
+  unlocked = false;
+  resetPattern();
+  $('status').textContent = listening ? 'Listening…' : '';
+  $('status').className = 'status';
+}
+function snow(n){
+  for (let i = 0; i < n; i++){
+    const d = document.createElement('div');
+    d.className = 'snow';
+    d.textContent = ['❄','❅','✦','·'][i % 4];
+    d.style.left = Math.random() * 100 + 'vw';
+    d.style.fontSize = (8 + Math.random() * 16) + 'px';
+    d.style.opacity = .4 + Math.random() * .6;
+    d.style.animationDuration = (2.2 + Math.random() * 3) + 's';
+    d.style.animationDelay = (Math.random() * 1.2) + 's';
+    document.body.appendChild(d);
+    setTimeout(() => d.remove(), 7000);
+  }
+}
+
+// ── Message + settings ──────────────────────────────────────
+const DEFAULT_MSG =
+`Shhh… you found my secret knock! 🤫
+
+I saw how kind you were today, and I'm flying to the North Pole tonight to tell Santa all about it.
+
+Look for me somewhere new in the morning — I might be somewhere very silly.`;
+
+const PRESETS = [
+  ['Mischief', 'Oops! I may have made a tiny mess in the kitchen last night. 🍪\n\nIt was NOT me. It was definitely the gingerbread men.\n\nSee you in the morning!'],
+  ['Kindness', 'I watched you share today without being asked. ✨\n\nThat is the exact kind of thing Santa writes down in gold ink.\n\nKeep it up, my friend.'],
+  ['Countdown', 'Only a few more sleeps! 🎄\n\nSanta is loading the sleigh and he asked me to check one thing: are your stockings ready?\n\nI will be watching from somewhere high up.'],
+  ['Adventure', 'Tonight I am going on patrol around the house. 🔦\n\nIf you hear a jingle, that is just me. Do not peek!\n\nTomorrow I will leave you a clue.'],
+];
+
+function getMessage(){
+  try { return localStorage.getItem('elfMessage') || DEFAULT_MSG; }
+  catch(e){ return DEFAULT_MSG; }
+}
+function openSheet(){
+  $('msgIn').value = getMessage();
+  try { $('sens').value = localStorage.getItem('elfSens') || 5; } catch(e){}
+  $('sheet').classList.add('on');
+}
+function closeSheet(){ $('sheet').classList.remove('on'); }
+function saveSettings(){
+  try{
+    localStorage.setItem('elfMessage', $('msgIn').value);
+    localStorage.setItem('elfSens', $('sens').value);
+  }catch(e){}
+  closeSheet();
+}
+(function buildPresets(){
+  const box = $('presets');
+  PRESETS.forEach(([label, text]) => {
+    const b = document.createElement('button');
+    b.className = 'preset'; b.textContent = label;
+    b.onclick = () => { $('msgIn').value = text; };
+    box.appendChild(b);
+  });
+})();
+
+$('gear').onclick = openSheet;
+$('listen').onclick = startListening;
+$('pad').addEventListener('pointerdown', e => { e.preventDefault(); audio(); onKnock(); });
+
+try { $('sens').value = localStorage.getItem('elfSens') || 5; } catch(e){}
+resetPattern();
+
+window.__elf = { onKnock, resetPattern, groupsOf, viable, complete, PATTERN,
+                 GROUP_GAP, RESET_GAP, REFRACTORY,
+                 get knocks(){ return knocks; }, get unlocked(){ return unlocked; },
+                 getMessage, closeReveal };
+</script>
+</body>
+</html>
