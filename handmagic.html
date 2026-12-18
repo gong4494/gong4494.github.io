@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>✨ Snap Magic</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&display=swap');
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{height:100%;}
+body{
+  font-family:'Nunito',sans-serif;color:#f2f6ff;background:#070b18;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:12px;padding:14px;overflow:hidden;
+}
+h1{font-size:clamp(1.2rem,4.6vw,1.8rem);font-weight:900;
+   background:linear-gradient(90deg,#ffd34d,#ff7bd5,#6fc3ff);
+   -webkit-background-clip:text;background-clip:text;color:transparent;}
+.sub{font-size:.82rem;color:#8ea4cc;text-align:center;max-width:520px;line-height:1.6;}
+
+.stage{
+  position:relative;width:min(94vw,780px);aspect-ratio:4/3;
+  border-radius:20px;overflow:hidden;background:#0d1326;
+  box-shadow:0 16px 50px rgba(0,0,0,.6);
+}
+#vid{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  transform:scaleX(-1);              /* mirror, so it reads like a mirror */
+}
+#fx{position:absolute;inset:0;width:100%;height:100%;}
+.placeholder{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:10px;color:#7489b0;
+  font-weight:800;text-align:center;padding:20px;font-size:.92rem;
+}
+
+.hud{
+  position:absolute;top:10px;left:10px;right:10px;
+  display:flex;gap:8px;align-items:center;pointer-events:none;
+}
+.chip{
+  background:rgba(8,14,30,.72);border:1px solid rgba(255,255,255,.14);
+  border-radius:30px;padding:5px 13px;font-size:.76rem;font-weight:900;
+}
+.chip.dim{color:#7489b0;}
+.spacer{flex:1;}
+#fxname{
+  position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);
+  font-size:clamp(1.3rem,5vw,2.2rem);font-weight:900;opacity:0;
+  text-shadow:0 2px 18px rgba(0,0,0,.8);pointer-events:none;white-space:nowrap;
+}
+#fxname.show{animation:popName 1.1s ease-out;}
+@keyframes popName{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.6);}
+  22%{opacity:1;transform:translate(-50%,-50%) scale(1.08);}
+  70%{opacity:1;}
+  100%{opacity:0;transform:translate(-50%,-50%) scale(1);}
+}
+
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;}
+.btn{
+  font-family:inherit;font-weight:900;border:none;border-radius:40px;cursor:pointer;
+  padding:13px 28px;font-size:1rem;color:#141024;
+  background:#ffd34d;box-shadow:0 5px 0 #a9811e;transition:transform .08s,box-shadow .08s;
+}
+.btn:active{transform:translateY(4px);box-shadow:0 1px 0 #a9811e;}
+.btn.pink{background:#ff7bd5;box-shadow:0 5px 0 #a8357f;}
+.btn.pink:active{box-shadow:0 1px 0 #a8357f;}
+.btn.ghost{background:rgba(255,255,255,.1);color:#cfe0ff;box-shadow:0 5px 0 rgba(0,0,0,.35);}
+.btn.ghost:active{box-shadow:0 1px 0 rgba(0,0,0,.35);}
+.status{font-size:.82rem;color:#8ea4cc;min-height:20px;text-align:center;font-weight:700;}
+.status.warn{color:#ffb0a0;}
+</style>
+</head>
+<body>
+
+<h1>✨ Snap Magic</h1>
+<div class="sub">Let the camera see your hand, then <b>snap your fingers</b> — something different happens every time.</div>
+
+<div class="stage">
+  <video id="vid" autoplay muted playsinline></video>
+  <canvas id="fx"></canvas>
+  <div class="placeholder" id="ph">📷<br>Camera is off</div>
+  <div class="hud">
+    <span class="chip" id="cHand">✋ no hand yet</span>
+    <span class="spacer"></span>
+    <span class="chip" id="cSnaps">0 snaps</span>
+    <span class="chip dim" id="cMic">🎙️ off</span>
+  </div>
+  <div id="fxname"></div>
+</div>
+
+<div class="row">
+  <button class="btn" id="start">🎬 Turn on camera</button>
+  <button class="btn pink" id="manual">✨ Snap!</button>
+</div>
+<div class="status" id="status">The snap itself is heard, not seen — the mic catches it, the camera finds your hand.</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const vid = $('vid'), fx = $('fx'), fxg = fx.getContext('2d');
+
+let W = 800, H = 600;
+function sizeCanvas(){
+  const r = fx.getBoundingClientRect();
+  W = fx.width = Math.round(r.width);
+  H = fx.height = Math.round(r.height);
+}
+addEventListener('resize', sizeCanvas);
+
+// ══════════ hand finding ══════════
+// No model download: a hand is the moving skin-coloured region. Weighting by
+// motion is what separates the hand from the face, which is also skin but
+// mostly sits still.
+const DW = 160, DH = 120;
+const det = document.createElement('canvas'); det.width = DW; det.height = DH;
+const detg = det.getContext('2d', { willReadFrequently: true });
+let prevFrame = null;
+let hand = null;            // {x, y} in display space, or null
+let handHold = 0;
+
+function isSkin(r, g, b){
+  const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+  const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+  const y  = 0.299 * r + 0.587 * g + 0.114 * b;
+  return y > 45 && cb > 76 && cb < 128 && cr > 132 && cr < 177;
+}
+
+// Pure: given this frame and the one before it, where is the moving skin?
+// Returns detection-space coords, or null. Kept separate from the video so
+// it can be reasoned about and checked on known pixels.
+function handFromFrames(d, prev){
+  if (!prev) return null;
+  let sx = 0, sy = 0, n = 0;
+  for (let i = 0, px = 0; i < d.length; i += 4, px++){
+    const r = d[i], g = d[i+1], b = d[i+2];
+    if (!isSkin(r, g, b)) continue;
+    const diff = Math.abs(r - prev[i]) + Math.abs(g - prev[i+1]) + Math.abs(b - prev[i+2]);
+    if (diff < 38) continue;                   // skin that is not moving: probably a face
+    sx += px % DW; sy += (px / DW) | 0; n++;
+  }
+  return n > 14 ? { x: sx / n, y: sy / n, n } : null;
+}
+
+function findHand(){
+  if (!vid.videoWidth) return;
+  detg.drawImage(vid, 0, 0, DW, DH);
+  const d = detg.getImageData(0, 0, DW, DH).data;
+  const found = handFromFrames(d, prevFrame);
+  prevFrame = d.slice(0);
+  const n = found ? found.n : 0;
+  const sx = found ? found.x * n : 0, sy = found ? found.y * n : 0;
+
+  if (found){
+    // the detection frame is unmirrored; the video on screen is mirrored
+    const hx = (1 - (sx / n) / DW) * W;
+    const hy = (sy / n) / DH * H;
+    hand = hand ? { x: hand.x + (hx - hand.x) * .35, y: hand.y + (hy - hand.y) * .35 } : { x: hx, y: hy };
+    handHold = 45;
+  } else if (handHold > 0 && --handHold === 0){
+    hand = null;
+  }
+  $('cHand').textContent = hand ? '✋ hand found' : '✋ no hand yet';
+}
+
+// ══════════ snap detection (microphone) ══════════
+// A snap is a textbook sharp transient: very loud for a few milliseconds. The
+// rise test is what separates it from talking, which swells instead.
+let ac = null, analyser = null, abuf = null;
+let micOn = false, noiseFloor = 0.004, fastAvg = 0.002, lastSnap = 0;
+const SNAP_RISE = 3.0, SNAP_MIN = 0.012, SNAP_GAP = 260;
+
+function audio(){
+  if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+  if (ac.state === 'suspended') ac.resume();
+  return ac;
+}
+function micLevel(){
+  analyser.getFloatTimeDomainData(abuf);
+  let s = 0;
+  for (let i = 0; i < abuf.length; i++) s += abuf[i] * abuf[i];
+  return Math.sqrt(s / abuf.length);
+}
+function listenTo(sourceNode){
+  const c = audio();
+  analyser = c.createAnalyser();
+  analyser.fftSize = 1024;
+  abuf = new Float32Array(analyser.fftSize);
+  sourceNode.connect(analyser);
+  micOn = true;
+  $('cMic').textContent = '🎙️ listening';
+  $('cMic').classList.remove('dim');
+}
+function checkSnap(){
+  if (!micOn) return;
+  const r = micLevel();
+  const th = Math.max(SNAP_MIN, noiseFloor * 4.5);
+  if (r < th) noiseFloor = noiseFloor * 0.992 + r * 0.008;
+  const rise = r / Math.max(fastAvg, 1e-5);
+  fastAvg = fastAvg * 0.82 + r * 0.18;
+  const now = performance.now();
+  if (r > th && rise > SNAP_RISE && now - lastSnap > SNAP_GAP){
+    lastSnap = now;
+    doSnap();
+  }
+}
+
+// ══════════ effects ══════════
+const P = [];                       // particles
+const MAXP = 900;
+const COLORS = ['#ffd34d','#ff7bd5','#6fc3ff','#7bffa8','#ff8a5c','#c79bff','#ffffff'];
+const EMOJI = ['⭐','🌟','💫','🎈','🍬','🦋','🐸','🎁','🍭','🌈','🐙','🍉'];
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+function add(p){ if (P.length < MAXP) P.push(p); }
+
+const EFFECTS = [
+  { name: '🎉 Confetti!', go(x, y){
+      for (let i = 0; i < 90; i++) add({ k:'rect', x, y, vx: rnd(-7,7), vy: rnd(-11,-2),
+        g:.26, life:1, fade:.011, c: pick(COLORS), w: rnd(5,11), h: rnd(7,15), rot: rnd(0,6), vr: rnd(-.3,.3) });
+    }},
+  { name: '🎆 Fireworks!', go(x, y){
+      for (let ring = 0; ring < 3; ring++)
+        for (let i = 0; i < 34; i++){
+          const a = (i / 34) * Math.PI * 2, sp = 3.4 + ring * 2.1;
+          add({ k:'dot', x, y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp, g:.09,
+                life:1, fade:.016, c: pick(COLORS), r: rnd(2,4.5), trail:1 });
+        }
+    }},
+  { name: '⚡ Lightning!', go(x, y){
+      for (let i = 0; i < 7; i++)
+        add({ k:'bolt', x, y, a: rnd(0, Math.PI*2), len: rnd(90, 230), life:1, fade:.055,
+              c: i % 2 ? '#ffffff' : '#9fe4ff', seed: Math.random()*99 });
+      flashScreen('rgba(190,235,255,.5)');
+    }},
+  { name: '✨ Sparkles!', go(x, y){
+      for (let i = 0; i < 70; i++) add({ k:'star', x: x+rnd(-40,40), y: y+rnd(-40,40),
+        vx: rnd(-1.6,1.6), vy: rnd(-3.2,-.4), g:.045, life:1, fade:.011,
+        c: pick(['#ffd34d','#ffffff','#fff3b0']), r: rnd(3,8), rot: rnd(0,6), vr: rnd(-.14,.14) });
+    }},
+  { name: '🫧 Bubbles!', go(x, y){
+      for (let i = 0; i < 46; i++) add({ k:'bub', x: x+rnd(-34,34), y: y+rnd(-16,16),
+        vx: rnd(-1,1), vy: rnd(-3.4,-1), g:-.012, life:1, fade:.0065, r: rnd(7,22), ph: rnd(0,6) });
+    }},
+  { name: '🌈 Rainbow blast!', go(x, y){
+      const cs = ['#ff5b5b','#ff9f43','#ffd34d','#5bd98a','#4bb8ff','#9b7bff'];
+      cs.forEach((c, i) => {
+        for (let j = 0; j < 22; j++){
+          const a = rnd(-Math.PI, 0);
+          add({ k:'dot', x, y, vx: Math.cos(a)*(3+i*.9), vy: Math.sin(a)*(3+i*.9),
+                g:.17, life:1, fade:.01, c, r: 4.5, trail:1 });
+        }
+      });
+    }},
+  { name: '🎁 Emoji pop!', go(x, y){
+      for (let i = 0; i < 26; i++) add({ k:'emo', x, y, vx: rnd(-6.5,6.5), vy: rnd(-10,-2.5),
+        g:.3, life:1, fade:.0085, ch: pick(EMOJI), size: rnd(22,44), rot: rnd(0,6), vr: rnd(-.2,.2) });
+    }},
+  { name: '❄️ Snow burst!', go(x, y){
+      for (let i = 0; i < 80; i++) add({ k:'snow', x: x+rnd(-50,50), y: y+rnd(-50,50),
+        vx: rnd(-2.2,2.2), vy: rnd(-4,-.5), g:.055, life:1, fade:.0075, r: rnd(2,6), ph: rnd(0,6) });
+    }},
+  { name: '💥 Shockwave!', go(x, y){
+      for (let i = 0; i < 4; i++)
+        add({ k:'ring', x, y, r: 6, vr: 7.5 - i, life:1, fade:.018, c: pick(COLORS), lw: 6 - i });
+      flashScreen('rgba(255,255,255,.28)');
+    }},
+  { name: '🔥 Fire swirl!', go(x, y){
+      for (let i = 0; i < 70; i++){
+        const a = rnd(0, Math.PI*2);
+        add({ k:'dot', x, y, vx: Math.cos(a)*rnd(.6,3), vy: rnd(-5.5,-1.2), g:-.035,
+              life:1, fade:.013, c: pick(['#ff5b2e','#ff9f43','#ffd34d','#ffe9a8']), r: rnd(3,8), trail:1 });
+      }
+    }},
+];
+
+let flashCol = null, flashA = 0;
+function flashScreen(c){ flashCol = c; flashA = 1; }
+
+let snaps = 0, lastEffect = -1;
+function doSnap(){
+  let i = Math.floor(Math.random() * EFFECTS.length);
+  if (i === lastEffect) i = (i + 1) % EFFECTS.length;   // never twice running
+  lastEffect = i;
+  const e = EFFECTS[i];
+  const x = hand ? hand.x : W / 2;
+  const y = hand ? hand.y : H / 2;
+  e.go(x, y);
+  snaps++;
+  $('cSnaps').textContent = snaps + (snaps === 1 ? ' snap' : ' snaps');
+  const n = $('fxname');
+  n.textContent = e.name;
+  n.classList.remove('show'); void n.offsetWidth; n.classList.add('show');
+  chime();
+}
+
+function chime(){
+  try{
+    const c = audio();
+    [660, 880, 1320].forEach((f, i) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'triangle'; o.frequency.value = f;
+      const t = c.currentTime + i * 0.05;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(.05, t + .01);
+      g.gain.exponentialRampToValueAtTime(.0001, t + .3);
+      o.connect(g); g.connect(c.destination);
+      o.start(t); o.stop(t + .33);
+    });
+  }catch(e){}
+}
+
+function stepParticles(){
+  for (let i = P.length - 1; i >= 0; i--){
+    const p = P[i];
+    p.life -= p.fade;
+    if (p.life <= 0){ P.splice(i, 1); continue; }
+    if (p.k === 'ring'){ p.r += p.vr; continue; }
+    if (p.k === 'bolt') continue;
+    p.x += p.vx; p.y += p.vy;
+    if (p.g) p.vy += p.g;
+    if (p.vr) p.rot += p.vr;
+    if (p.k === 'bub' || p.k === 'snow') p.x += Math.sin(p.ph += .07) * .8;
+  }
+}
+
+function drawParticles(){
+  const g = fxg;
+  for (const p of P){
+    g.save();
+    g.globalAlpha = Math.max(0, Math.min(1, p.life));
+    if (p.k === 'rect'){
+      g.translate(p.x, p.y); g.rotate(p.rot);
+      g.fillStyle = p.c; g.fillRect(-p.w/2, -p.h/2, p.w, p.h);
+    } else if (p.k === 'dot'){
+      if (p.trail){ g.strokeStyle = p.c; g.lineWidth = p.r; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - p.vx*1.6, p.y - p.vy*1.6); g.stroke(); }
+      g.fillStyle = p.c; g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill();
+    } else if (p.k === 'star'){
+      g.translate(p.x, p.y); g.rotate(p.rot); g.fillStyle = p.c;
+      g.beginPath();
+      for (let i = 0; i < 10; i++){
+        const rr = i % 2 ? p.r * .42 : p.r, a = i / 10 * Math.PI * 2;
+        i ? g.lineTo(Math.cos(a)*rr, Math.sin(a)*rr) : g.moveTo(Math.cos(a)*rr, Math.sin(a)*rr);
+      }
+      g.closePath(); g.fill();
+    } else if (p.k === 'bub'){
+      g.strokeStyle = 'rgba(190,235,255,.9)'; g.lineWidth = 2;
+      g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,.4)';
+      g.beginPath(); g.arc(p.x - p.r*.33, p.y - p.r*.33, p.r*.2, 0, 7); g.fill();
+    } else if (p.k === 'snow'){
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill();
+    } else if (p.k === 'emo'){
+      g.translate(p.x, p.y); g.rotate(p.rot);
+      g.font = p.size + 'px serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(p.ch, 0, 0);
+    } else if (p.k === 'ring'){
+      g.strokeStyle = p.c; g.lineWidth = p.lw;
+      g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.stroke();
+    } else if (p.k === 'bolt'){
+      g.strokeStyle = p.c; g.lineWidth = 3; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(p.x, p.y);
+      let bx = p.x, by = p.y;
+      for (let s = 1; s <= 5; s++){
+        const t = s / 5;
+        bx = p.x + Math.cos(p.a) * p.len * t + Math.sin(p.seed + s * 2.3) * 17;
+        by = p.y + Math.sin(p.a) * p.len * t + Math.cos(p.seed + s * 1.7) * 17;
+        g.lineTo(bx, by);
+      }
+      g.stroke();
+    }
+    g.restore();
+  }
+}
+
+function render(){
+  fxg.clearRect(0, 0, W, H);
+  if (flashA > 0){
+    fxg.save(); fxg.globalAlpha = flashA * .9;
+    fxg.fillStyle = flashCol; fxg.fillRect(0, 0, W, H); fxg.restore();
+    flashA -= .08;
+  }
+  if (hand){
+    fxg.save();
+    const gr = fxg.createRadialGradient(hand.x, hand.y, 2, hand.x, hand.y, 46);
+    gr.addColorStop(0, 'rgba(255,211,77,.55)'); gr.addColorStop(1, 'rgba(255,211,77,0)');
+    fxg.fillStyle = gr; fxg.beginPath(); fxg.arc(hand.x, hand.y, 46, 0, 7); fxg.fill();
+    fxg.restore();
+  }
+  drawParticles();
+}
+
+let running = false;
+function frame(){
+  if (!running) return;
+  findHand();
+  checkSnap();
+  stepParticles();
+  render();
+  requestAnimationFrame(frame);
+}
+
+// ══════════ start up ══════════
+async function start(){
+  if (running) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    say('This browser will not share a camera here. On a phone or desktop browser over https it works.', true);
+    return;
+  }
+  say('Asking for the camera…');
+  let stream = null;
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  }catch(err){
+    // camera only, if the mic was the part that was refused
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+      say('No microphone, so snaps cannot be heard — use the ✨ Snap! button.', true);
+    }catch(e2){
+      say(e2 && e2.name === 'NotAllowedError'
+        ? 'Camera blocked. Allow it in the address bar, then press the button again.'
+        : 'No camera found. You can still press ✨ Snap!', true);
+      return;
+    }
+  }
+  vid.srcObject = stream;
+  await vid.play().catch(() => {});
+  $('ph').style.display = 'none';
+  sizeCanvas();
+
+  if (stream.getAudioTracks().length){
+    listenTo(audio().createMediaStreamSource(stream));
+    say('Wave your hand, then snap your fingers!');
+  }
+  $('start').textContent = '🎬 Camera on';
+  $('start').disabled = true;
+  running = true;
+  requestAnimationFrame(frame);
+}
+
+function say(m, warn){
+  $('status').textContent = m;
+  $('status').className = 'status' + (warn ? ' warn' : '');
+}
+
+$('start').onclick = start;
+$('manual').onclick = () => { audio(); doSnap(); };
+addEventListener('keydown', e => { if (e.code === 'Space'){ e.preventDefault(); audio(); doSnap(); } });
+
+sizeCanvas();
+if (!running) requestAnimationFrame(function idle(){ if (!running){ render(); requestAnimationFrame(idle); } });
+
+window.__snap = { doSnap, listenTo, audio, EFFECTS, isSkin, findHand, handFromFrames, DW, DH,
+                  get particles(){ return P.length; }, get snaps(){ return snaps; },
+                  get hand(){ return hand; }, get micOn(){ return micOn; },
+                  setHand(h){ hand = h; }, startLoop(){ running = true; requestAnimationFrame(frame); } };
+</script>
+</body>
+</html>
