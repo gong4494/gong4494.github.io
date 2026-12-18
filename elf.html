@@ -203,6 +203,7 @@ textarea:focus{border-color:#ffd34d;}
     <p>The elf has to get back to the North Pole before sunrise —
        but the woods are full of snowmen and low-flying baubles.<br><br>
        Help him run <b>500&nbsp;m</b> and he'll leave you a message when he arrives.</p>
+    <p id="introHint" style="font-size:.86rem;color:#9db4d8"></p>
     <button class="gbtn" id="goPlay">🛷 Start the journey</button>
   </div>
 </div>
@@ -219,7 +220,7 @@ textarea:focus{border-color:#ffd34d;}
       <button class="gbtn" id="bJump">⬆ Jump</button>
       <button class="gbtn blue" id="bDuck">⬇ Duck</button>
     </div>
-    <div class="ghint">Space or ↑ to jump · ↓ to duck · or tap the buttons</div>
+    <div class="ghint" id="gHint">Space or ↑ to jump · ↓ to duck · or tap the buttons</div>
   </div>
 </div>
 
@@ -459,7 +460,10 @@ function loop(){
   if (r > th && rise > RISE && now - lastTrigger > REFRACTORY){
     lastTrigger = now;
     hitFlash();
-    onKnock(now);
+    // Same detector, two jobs: the secret knock before the run, and the
+    // elf's jump during it.
+    if (typeof gRun !== 'undefined' && gRun && !gOver) gJump();
+    else onKnock(now);
   }
   const span = 0.06;              // meter rescaled for the quieter threshold
   $('lvl').style.width = Math.min(100, r / span * 100) + '%';
@@ -481,6 +485,9 @@ function unlock(){
   jingle();
   snow(50);
   $('status').textContent = '';
+  $('introHint').innerHTML = listening
+    ? '👊 Knock on the table to make him jump.'
+    : '⌨️ Use the buttons or the arrow keys to jump.';
   $('intro').classList.add('on');
 }
 
@@ -595,6 +602,9 @@ function gReset(){
 
 function gStart(){
   gReset();
+  $('gHint').innerHTML = listening
+    ? '👊 <b>Knock to make him jump!</b> · ↓ or the Duck button to duck · Space works too'
+    : 'Space or ↑ to jump · ↓ to duck · or tap the buttons';
   ['intro','crash'].forEach(id => $(id).classList.remove('on'));
   $('game').classList.add('on');
   gRun = true; gLast = 0; gAcc = 0;
