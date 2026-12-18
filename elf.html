@@ -65,6 +65,44 @@ h1{font-size:clamp(1.3rem,5vw,2rem);font-weight:900;text-align:center;
 .status{font-size:.86rem;color:#8fb0e0;min-height:22px;text-align:center;font-weight:700;}
 .status.warn{color:#ffb4a2;}
 
+/* journey + game */
+.scrim{
+  display:none;position:fixed;inset:0;z-index:38;
+  background:rgba(4,10,24,.93);backdrop-filter:blur(5px);
+  align-items:center;justify-content:center;padding:14px;
+}
+.scrim.on{display:flex;}
+.gamecard{width:100%;max-width:860px;text-align:center;}
+.ghud{
+  display:flex;align-items:center;gap:10px;margin-bottom:8px;
+  font-size:.82rem;font-weight:900;color:#cfe0ff;
+}
+.prog{flex:1;height:12px;border-radius:10px;background:rgba(255,255,255,.12);overflow:hidden;}
+.prog div{height:100%;width:0;background:linear-gradient(90deg,#4ec6ff,#ffd34d);transition:width .1s;}
+#gcv{
+  display:block;width:100%;height:auto;border-radius:16px;
+  background:#0d1b33;box-shadow:0 10px 36px rgba(0,0,0,.5);touch-action:none;
+}
+.gbtns{display:flex;gap:12px;justify-content:center;margin-top:12px;}
+.gbtn{
+  font-family:inherit;font-weight:900;border:none;border-radius:18px;cursor:pointer;
+  padding:15px 34px;font-size:1.05rem;color:#13240f;background:#ffd34d;
+  box-shadow:0 5px 0 #a9811e;min-width:130px;
+}
+.gbtn:active{transform:translateY(4px);box-shadow:0 1px 0 #a9811e;}
+.gbtn.blue{background:#6fc3ff;box-shadow:0 5px 0 #2b7fb0;}
+.gbtn.blue:active{box-shadow:0 1px 0 #2b7fb0;}
+.ghint{font-size:.78rem;color:#8fb0e0;margin-top:10px;}
+
+.card{
+  background:#13243f;border:2px solid rgba(255,233,168,.32);border-radius:22px;
+  padding:26px 22px;max-width:420px;width:100%;text-align:center;
+  animation:unroll .55s cubic-bezier(.2,1.1,.4,1);
+}
+.card .big{font-size:3rem;line-height:1;}
+.card h2{font-size:1.3rem;font-weight:900;color:#ffe9a8;margin:8px 0 10px;}
+.card p{font-size:.95rem;color:#cfe0ff;line-height:1.65;margin-bottom:16px;}
+
 /* reveal */
 .reveal{
   display:none;position:fixed;inset:0;z-index:40;
@@ -156,6 +194,46 @@ textarea:focus{border-color:#ffd34d;}
 </div>
 
 <div class="status" id="status"></div>
+
+<!-- after the knock: the journey begins -->
+<div class="scrim" id="intro">
+  <div class="card">
+    <div class="big">🧝</div>
+    <h2>You found the secret knock!</h2>
+    <p>The elf has to get back to the North Pole before sunrise —
+       but the woods are full of snowmen and low-flying baubles.<br><br>
+       Help him run <b>500&nbsp;m</b> and he'll leave you a message when he arrives.</p>
+    <button class="gbtn" id="goPlay">🛷 Start the journey</button>
+  </div>
+</div>
+
+<div class="scrim" id="game">
+  <div class="gamecard">
+    <div class="ghud">
+      <span id="gDist">0 m</span>
+      <div class="prog"><div id="gFill"></div></div>
+      <span>🎄 North Pole</span>
+    </div>
+    <canvas id="gcv" width="800" height="260"></canvas>
+    <div class="gbtns">
+      <button class="gbtn" id="bJump">⬆ Jump</button>
+      <button class="gbtn blue" id="bDuck">⬇ Duck</button>
+    </div>
+    <div class="ghint">Space or ↑ to jump · ↓ to duck · or tap the buttons</div>
+  </div>
+</div>
+
+<div class="scrim" id="crash">
+  <div class="card">
+    <div class="big">❄️</div>
+    <h2 id="crashTitle">Oops!</h2>
+    <p id="crashMsg">The elf tumbled into the snow. No harm done — off we go again!</p>
+    <button class="gbtn" id="again">↺ Try again</button>
+    <div id="liftWrap" style="display:none;margin-top:12px">
+      <button class="gbtn blue" id="lift">🦌 Ask a reindeer for a lift</button>
+    </div>
+  </div>
+</div>
 
 <div class="reveal" id="reveal">
   <div class="letter">
@@ -401,13 +479,23 @@ function hitFlash(){
 function unlock(){
   unlocked = true;
   jingle();
+  snow(50);
+  $('status').textContent = '';
+  $('intro').classList.add('on');
+}
+
+// Reaching the North Pole is what opens the letter.
+function showLetter(){
+  gStop();
+  ['intro','game','crash'].forEach(id => $(id).classList.remove('on'));
   snow(90);
+  jingle();
   $('msgOut').textContent = getMessage();
   $('reveal').classList.add('on');
-  $('status').textContent = '';
 }
 function closeReveal(){
-  $('reveal').classList.remove('on');
+  ['reveal','intro','game','crash'].forEach(id => $(id).classList.remove('on'));
+  gStop();
   unlocked = false;
   resetPattern();
   $('status').textContent = listening ? 'Listening…' : '';
@@ -477,7 +565,317 @@ $('pad').addEventListener('pointerdown', e => { e.preventDefault(); audio(); onK
 try { $('sens').value = localStorage.getItem('elfSens') || 8; } catch(e){}
 resetPattern();
 
+
+// ══════════ The run to the North Pole ══════════
+const gcv = $('gcv'), gx = gcv.getContext('2d');
+const CW = 800, CH = 260, GROUND = 212;
+const EX = 78, EW = 30, EH_UP = 44, EH_DOWN = 26;
+const GRAV = 0.62, JUMP_V = -11.4;
+const WIN_M = 500, PX_PER_M = 20;        // 1 metre of progress = 20px of world
+const STEP = 1000 / 60;
+
+let gRun = false, gRaf = null, gAcc = 0, gLast = 0;
+let gDist, gVy, gY, gDuck, gObs, gNext, gFrame, gSnowP, gCrashes = 0, gOver;
+
+function gMetres(){ return gDist / PX_PER_M; }
+function gSpeed(){
+  // ramps over the first 60% then holds, so it stays beatable by a child
+  const p = Math.min(1, gMetres() / (WIN_M * 0.6));
+  return 5.2 + p * 4.0;
+}
+
+function gReset(){
+  gDist = 0; gVy = 0; gY = GROUND - EH_UP; gDuck = false;
+  gObs = []; gNext = 420; gFrame = 0; gOver = false;
+  gSnowP = Array.from({length: 46}, () => ({
+    x: Math.random() * CW, y: Math.random() * CH,
+    r: .7 + Math.random() * 1.8, s: .25 + Math.random() * .7,
+  }));
+}
+
+function gStart(){
+  gReset();
+  ['intro','crash'].forEach(id => $(id).classList.remove('on'));
+  $('game').classList.add('on');
+  gRun = true; gLast = 0; gAcc = 0;
+  gRaf = requestAnimationFrame(gLoop);
+}
+function gStop(){
+  gRun = false;
+  if (gRaf) cancelAnimationFrame(gRaf);
+  gRaf = null;
+}
+
+function gJump(){
+  if (!gRun || gOver) return;
+  if (gY >= GROUND - EH_UP - 0.5){ gVy = JUMP_V; tone(760, .09, .06, 'triangle'); }
+}
+function gSetDuck(on){ if (gRun && !gOver) gDuck = !!on; }
+
+// ── obstacles ──
+function gSpawn(){
+  const m = gMetres();
+  if (m > WIN_M - 70) return;            // clear run-in to the pole
+  const flyer = m > 90 && Math.random() < 0.3;
+  if (flyer){
+    gObs.push({ fly: 1, x: CW + 20, y: GROUND - 48, w: 32, h: 18, t: Math.random() * 6 });
+  } else {
+    const kind = Math.random();
+    const h = 28 + Math.random() * 24;
+    gObs.push({ fly: 0, x: CW + 20, y: GROUND - h, w: 20 + Math.random() * 16, h,
+                kind: kind < .38 ? 'snowman' : kind < .7 ? 'tree' : 'gift' });
+  }
+  gNext = 300 + gSpeed() * 22 + Math.random() * 230;
+}
+
+function gHit(){
+  const ex = EX + 4, ew = EW - 8;
+  const eh = gDuck ? EH_DOWN : EH_UP;
+  const ey = (gDuck ? GROUND - EH_DOWN : gY) + 3;
+  for (const o of gObs){
+    if (o.x + o.w - 4 < ex || o.x + 4 > ex + ew) continue;
+    if (o.y + o.h - 3 < ey || o.y + 3 > ey + eh - 3) continue;
+    return true;
+  }
+  return false;
+}
+
+function gStepOnce(){
+  const sp = gSpeed();
+  gDist += sp;
+  gFrame++;
+
+  // elf
+  if (gDuck && gY >= GROUND - EH_UP - .5) gVy = Math.max(gVy, 0);
+  gVy += GRAV;
+  gY += gVy;
+  if (gY > GROUND - EH_UP){ gY = GROUND - EH_UP; gVy = 0; }
+
+  // world
+  gObs.forEach(o => { o.x -= sp; if (o.fly) o.t += .14; });
+  gObs = gObs.filter(o => o.x + o.w > -30);
+  gNext -= sp;
+  if (gNext <= 0) gSpawn();
+
+  gSnowP.forEach(f => {
+    f.x -= sp * f.s * .5 + .3; f.y += f.s * .7;
+    if (f.x < -4){ f.x = CW + 4; f.y = Math.random() * CH; }
+    if (f.y > CH) f.y = -4;
+  });
+
+  if (gHit()){
+    gOver = true;
+    [300, 220].forEach((f, i) => setTimeout(() => tone(f, .22, .1, 'sawtooth'), i * 120));
+    gStop();
+    gCrashes++;
+    $('liftWrap').style.display = gCrashes >= 3 ? 'block' : 'none';
+    $('crashMsg').textContent = gCrashes >= 3
+      ? "Those baubles are tricky! Keep going, or let a reindeer carry him the rest of the way."
+      : "The elf tumbled into the snow. No harm done — off we go again!";
+    $('crash').classList.add('on');
+    return;
+  }
+  if (gMetres() >= WIN_M){ gStop(); showLetter(); }
+}
+
+// ── drawing ──
+function gDrawElf(x, yTop){
+  const c = gx, duck = gDuck;
+  const h = duck ? EH_DOWN : EH_UP;
+  const y = duck ? GROUND - EH_DOWN : yTop;
+  const air = gY < GROUND - EH_UP - 1;
+  c.save();
+  if (duck){
+    c.fillStyle = '#1f7a3d'; c.fillRect(x, y + 8, 28, 13);            // body
+    c.fillStyle = '#e8c39a'; c.fillRect(x + 20, y + 4, 11, 9);        // head
+    c.fillStyle = '#c62828'; c.beginPath();                            // hat
+    c.moveTo(x + 18, y + 4); c.lineTo(x + 33, y + 4); c.lineTo(x + 30, y - 6); c.closePath(); c.fill();
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(x + 30, y - 6, 3, 0, 7); c.fill();
+    c.fillStyle = '#111'; c.fillRect(x + 27, y + 7, 2, 2);
+    c.fillStyle = '#5a3a1a';
+    const sw = Math.floor(gFrame / 5) % 2;
+    c.fillRect(x + 2 + sw * 4, y + 20, 8, 6); c.fillRect(x + 13 - sw * 4, y + 20, 8, 6);
+  } else {
+    c.fillStyle = '#c62828'; c.beginPath();                            // hat
+    c.moveTo(x + 4, y + 13); c.lineTo(x + 26, y + 13); c.lineTo(x + 16, y - 3); c.closePath(); c.fill();
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(x + 16, y - 3, 3.4, 0, 7); c.fill();
+    c.fillRect(x + 3, y + 11, 24, 4);
+    c.fillStyle = '#e8c39a'; c.fillRect(x + 8, y + 15, 15, 11);        // face
+    c.fillStyle = '#111'; c.fillRect(x + 18, y + 19, 2.5, 2.5);
+    c.fillStyle = '#1f7a3d'; c.fillRect(x + 5, y + 26, 20, 12);        // tunic
+    c.fillStyle = '#3a2412'; c.fillRect(x + 5, y + 34, 20, 3);
+    c.fillStyle = '#ffd34d'; c.fillRect(x + 13, y + 34, 5, 3);
+    c.fillStyle = '#e8c39a'; c.fillRect(x + 24, y + 27, 5, 8);         // arm
+    c.fillStyle = '#5a3a1a';
+    if (air){ c.fillRect(x + 6, y + 38, 8, 6); c.fillRect(x + 17, y + 36, 8, 6); }
+    else {
+      const sw = Math.floor(gFrame / 5) % 2;
+      c.fillRect(x + 6 + sw * 3, y + 38, 7, 6);
+      c.fillRect(x + 17 - sw * 3, y + 38, 7, 6);
+    }
+  }
+  c.restore();
+}
+
+function gDrawObs(o){
+  const c = gx;
+  if (o.fly){
+    const yy = o.y + Math.sin(o.t) * 4;
+    c.fillStyle = '#e23b4e';
+    c.beginPath(); c.arc(o.x + 16, yy + 10, 9, 0, 7); c.fill();
+    c.fillStyle = '#ffd34d'; c.fillRect(o.x + 13, yy - 1, 6, 4);
+    c.fillStyle = 'rgba(255,255,255,.85)';
+    const f = Math.sin(o.t * 2.6) * 4;
+    c.beginPath(); c.ellipse(o.x + 4, yy + 6 + f, 7, 3.4, -.4, 0, 7); c.fill();
+    c.beginPath(); c.ellipse(o.x + 28, yy + 6 - f, 7, 3.4, .4, 0, 7); c.fill();
+    return;
+  }
+  if (o.kind === 'snowman'){
+    c.fillStyle = '#f4f9ff';
+    c.beginPath(); c.arc(o.x + o.w / 2, o.y + o.h - 9, 10, 0, 7); c.fill();
+    c.beginPath(); c.arc(o.x + o.w / 2, o.y + 7, 7.5, 0, 7); c.fill();
+    c.fillStyle = '#222';
+    c.fillRect(o.x + o.w / 2 - 3, o.y + 5, 2, 2); c.fillRect(o.x + o.w / 2 + 2, o.y + 5, 2, 2);
+    c.fillStyle = '#e8821e';
+    c.beginPath(); c.moveTo(o.x + o.w / 2, o.y + 9); c.lineTo(o.x + o.w / 2 + 7, o.y + 10);
+    c.lineTo(o.x + o.w / 2, o.y + 11); c.fill();
+  } else if (o.kind === 'tree'){
+    c.fillStyle = '#5a3a1a'; c.fillRect(o.x + o.w / 2 - 3, o.y + o.h - 8, 6, 8);
+    c.fillStyle = '#1f7a3d';
+    for (let i = 0; i < 3; i++){
+      const t = o.y + i * (o.h / 4.4), wd = o.w / 2 + i * 3;
+      c.beginPath(); c.moveTo(o.x + o.w / 2, t);
+      c.lineTo(o.x + o.w / 2 - wd, t + o.h / 3); c.lineTo(o.x + o.w / 2 + wd, t + o.h / 3);
+      c.closePath(); c.fill();
+    }
+    c.fillStyle = 'rgba(255,255,255,.75)';
+    c.beginPath(); c.arc(o.x + o.w / 2, o.y + 2, 2.6, 0, 7); c.fill();
+  } else {
+    c.fillStyle = '#2b6fd6'; c.fillRect(o.x, o.y, o.w, o.h);
+    c.fillStyle = '#ffd34d';
+    c.fillRect(o.x + o.w / 2 - 2.5, o.y, 5, o.h);
+    c.fillRect(o.x, o.y + o.h / 2 - 2.5, o.w, 5);
+    c.beginPath(); c.arc(o.x + o.w / 2, o.y - 1, 4.5, 0, 7); c.fill();
+  }
+}
+
+function gDraw(){
+  const c = gx, p = Math.min(1, gMetres() / WIN_M);
+  // sky: deep night -> aurora -> dawn at the pole
+  const sky = c.createLinearGradient(0, 0, 0, CH);
+  if (p < .55){ sky.addColorStop(0, '#091430'); sky.addColorStop(1, '#17315c'); }
+  else if (p < .85){ sky.addColorStop(0, '#0d2144'); sky.addColorStop(1, '#2b4a74'); }
+  else { sky.addColorStop(0, '#3a4f86'); sky.addColorStop(.6, '#8a7fae'); sky.addColorStop(1, '#f0b48a'); }
+  c.fillStyle = sky; c.fillRect(0, 0, CW, CH);
+
+  // stars, fading as dawn arrives
+  const sa = Math.max(0, 1 - Math.max(0, p - .6) / .3);
+  if (sa > 0){
+    c.fillStyle = `rgba(255,255,255,${.75 * sa})`;
+    for (let i = 0; i < 40; i++){
+      const sx = (i * 137.5 - gDist * .06) % CW;
+      c.fillRect((sx + CW) % CW, 14 + (i * 53) % 110, 1.8, 1.8);
+    }
+  }
+  // aurora over the middle stretch
+  if (p > .35 && p < .95){
+    const a = Math.sin((p - .35) / .6 * Math.PI) * .3;
+    c.save(); c.globalAlpha = a;
+    for (let b = 0; b < 3; b++){
+      c.fillStyle = ['#4ef0b0', '#6fc3ff', '#b58cff'][b];
+      c.beginPath();
+      for (let xx = 0; xx <= CW; xx += 20){
+        const yy = 40 + b * 16 + Math.sin(xx / 110 + gDist / 320 + b) * 16;
+        xx === 0 ? c.moveTo(xx, yy) : c.lineTo(xx, yy);
+      }
+      c.lineTo(CW, 0); c.lineTo(0, 0); c.closePath(); c.fill();
+    }
+    c.restore();
+  }
+
+  // parallax hills
+  c.fillStyle = 'rgba(190,214,240,.22)';
+  for (let i = 0; i < 5; i++){
+    const hx = ((i * 260 - gDist * .14) % (CW + 300) + CW + 300) % (CW + 300) - 150;
+    c.beginPath(); c.moveTo(hx - 130, GROUND); c.lineTo(hx, GROUND - 78); c.lineTo(hx + 130, GROUND);
+    c.closePath(); c.fill();
+  }
+  // background trees
+  c.fillStyle = 'rgba(22,66,48,.7)';
+  for (let i = 0; i < 9; i++){
+    const tx = ((i * 118 - gDist * .42) % (CW + 160) + CW + 160) % (CW + 160) - 80;
+    c.beginPath(); c.moveTo(tx, GROUND); c.lineTo(tx + 15, GROUND - 46); c.lineTo(tx + 30, GROUND);
+    c.closePath(); c.fill();
+  }
+
+  // ground
+  c.fillStyle = '#eaf4ff'; c.fillRect(0, GROUND, CW, CH - GROUND);
+  c.fillStyle = 'rgba(150,180,215,.5)';
+  for (let i = 0; i < 22; i++){
+    const bx = ((i * 73 - gDist) % (CW + 80) + CW + 80) % (CW + 80) - 40;
+    c.fillRect(bx, GROUND + 12 + (i % 3) * 9, 16, 2);
+  }
+
+  // the pole itself, scrolling in for the last stretch
+  const poleX = EX + (WIN_M - gMetres()) * PX_PER_M;
+  if (poleX < CW + 120){
+    c.fillStyle = '#fff'; c.fillRect(poleX, GROUND - 96, 9, 96);
+    c.fillStyle = '#e23b4e';
+    for (let i = 0; i < 6; i++) c.fillRect(poleX, GROUND - 96 + i * 16, 9, 8);
+    c.fillStyle = '#ffd34d'; c.beginPath(); c.arc(poleX + 4.5, GROUND - 101, 7, 0, 7); c.fill();
+    c.fillStyle = '#1f7a3d'; c.fillRect(poleX + 12, GROUND - 74, 86, 26);
+    c.fillStyle = '#fff'; c.font = 'bold 13px Nunito, sans-serif'; c.textAlign = 'center';
+    c.fillText('NORTH POLE', poleX + 55, GROUND - 57);
+    c.textAlign = 'left';
+  }
+
+  gObs.forEach(gDrawObs);
+  gDrawElf(EX, gY);
+
+  // snow in front
+  c.fillStyle = 'rgba(255,255,255,.75)';
+  gSnowP.forEach(f => { c.beginPath(); c.arc(f.x, f.y, f.r, 0, 7); c.fill(); });
+
+  $('gDist').textContent = Math.floor(gMetres()) + ' m';
+  $('gFill').style.width = (p * 100) + '%';
+}
+
+function gLoop(ts){
+  if (!gRun) return;
+  if (!gLast) gLast = ts;
+  // fixed timestep, so the run plays the same on any refresh rate
+  gAcc += Math.min(80, ts - gLast);
+  gLast = ts;
+  while (gAcc >= STEP && gRun){ gAcc -= STEP; gStepOnce(); }
+  gDraw();
+  if (gRun) gRaf = requestAnimationFrame(gLoop);
+}
+
+// ── input ──
+document.addEventListener('keydown', e => {
+  if (!gRun) return;
+  if (e.code === 'Space' || e.code === 'ArrowUp'){ e.preventDefault(); gJump(); }
+  else if (e.code === 'ArrowDown'){ e.preventDefault(); gSetDuck(true); }
+});
+document.addEventListener('keyup', e => { if (e.code === 'ArrowDown') gSetDuck(false); });
+$('bJump').addEventListener('pointerdown', e => { e.preventDefault(); gJump(); });
+$('bDuck').addEventListener('pointerdown', e => { e.preventDefault(); gSetDuck(true); });
+['pointerup','pointerleave','pointercancel'].forEach(ev =>
+  $('bDuck').addEventListener(ev, () => gSetDuck(false)));
+gcv.addEventListener('pointerdown', e => { e.preventDefault(); gJump(); });
+
+$('goPlay').onclick = gStart;
+$('again').onclick  = gStart;
+$('lift').onclick   = showLetter;
+
+gReset(); gDraw();
+
 window.__elf = { onKnock, resetPattern, groupsOf, viable, complete, PATTERN,
+                 gStart, gStop, gJump, gSetDuck, showLetter,
+                 get gMetres(){ return gMetres(); }, get gOver(){ return gOver; },
+                 get gRun(){ return gRun; }, get gObs(){ return gObs; },
+                 get gY(){ return gY; }, get gDuck(){ return gDuck; }, GROUND, EH_UP,
+                 gWarp(m){ gDist = m * PX_PER_M; },
                  beginAnalysis, threshold, audio,
                  GROUP_GAP, RESET_GAP, REFRACTORY,
                  get knocks(){ return knocks; }, get unlocked(){ return unlocked; },
